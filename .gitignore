@@ -1,0 +1,14 @@
+# Your own settings, keys and photos: never committed
+config.properties
+wallpapers.local/
+wallpaper.local.jpg
+*.jpg
+!media/*.jpg
+scheduler/tv.ini
+scheduler/token.txt
+scheduler/tv.log
+
+# Built files
+out/
+*.wgt
+__pycache__/
