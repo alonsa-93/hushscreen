@@ -6,11 +6,11 @@
  *
  * Signing in is Trakt's device code with PKCE: Home Settings > Trakt shows a short code to type at trakt.tv/activate
  * on a phone. Only the Client ID is needed, so no secret is built into the package. The tokens stay in this app's
- * localStorage (framely.trakt), only sent to api.trakt.tv, never logged.
+ * localStorage (hushscreen.trakt), only sent to api.trakt.tv, never logged.
  */
 var Trakt = (function () {
   'use strict';
-  var API = 'https://api.trakt.tv', ID = String((window.CONFIG || {}).traktClientId || '').trim(), KEY = 'framely.trakt';
+  var API = 'https://api.trakt.tv', ID = String((window.CONFIG || {}).traktClientId || '').trim(), KEY = 'hushscreen.trakt';
   // Watchlist titles and recommendations read per kind, and the shows watched most recently whose next
   // episode is looked up (one request each).
   var WATCHLIST_MAX = 12, RECOMMENDED_MAX = 10, UP_NEXT_SHOWS = 8;

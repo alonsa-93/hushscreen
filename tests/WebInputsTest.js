@@ -1,6 +1,7 @@
 /*
  * LG's inputs (web/tv.js, TV.inputs): which HDMI ports the drawer shows as live, from what the TV's
- * getAllInputStatus answers. Run by tools/test-web.sh.
+ * getAllInputStatus answers.
+ * Run: node tests/WebInputsTest.js (CI: for t in tests/Web*.js; do node "$t" || exit 1; done).
  */
 'use strict';
 var fs = require('fs'), path = require('path'), vm = require('vm');

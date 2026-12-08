@@ -1,7 +1,8 @@
 /*
  * The first top button's setting (Home Settings > Live TV button, web/ on LG and Samsung): the choice kept on the TV
  * is checked, and anything unexpected falls back to Live TV. And the Dollar row: there when the Dollar card can
- * show (reais, or a currency converted from USDT), gone once the prices fall back to dollars. Run by tools/test-web.sh.
+ * show (reais, or a currency converted from USDT), gone once the prices fall back to dollars.
+ * Run: node tests/WebPrefsTest.js (CI: for t in tests/Web*.js; do node "$t" || exit 1; done).
  */
 'use strict';
 var fs = require('fs'), path = require('path'), vm = require('vm');
@@ -36,7 +37,7 @@ function loadData(store, config, respond) {
 
 /** data.js with these Prefs kept on the TV (undefined: none). */
 function web(stored, config) {
-  return loadData(stored === undefined ? {} : {'framely.prefs': JSON.stringify(stored)}, config);
+  return loadData(stored === undefined ? {} : {'hushscreen.prefs': JSON.stringify(stored)}, config);
 }
 
 function prefs(stored, config) { return web(stored, config).Prefs; }
@@ -127,7 +128,7 @@ expect(typed.watchmodeKeyOnTV(), false, 'removed on the TV');
     this.responseText = '{"title_results": []}';
     this.onreadystatechange();
   };
-  var kept = {'framely.prefs': JSON.stringify({watchmodeKey: 'tv-key'})};
+  var kept = {'hushscreen.prefs': JSON.stringify({watchmodeKey: 'tv-key'})};
   var sandbox = {
     window: {CONFIG: {watchmodeKey: 'build-key'}},
     navigator: {language: 'en-US'},
@@ -199,7 +200,7 @@ expect(usd.Data.currency, 'USD', 'USD starts in USD');
 expect(usd.Data.dollarRow(), false, 'USD has no Dollar row');
 expect(usd.Data.activeCoins().join(','), '0,1,2', 'USD omits Dollar card');
 
-var fxCached = loadData({'framely.fxFor': JSON.stringify('COP')}, {currency: 'COP'});
+var fxCached = loadData({'hushscreen.fxFor': JSON.stringify('COP')}, {currency: 'COP'});
 expect(fxCached.Data.currency, 'COP', 'cached FX keeps COP');
 expect(fxCached.Data.dollarRow(), true, 'cached FX exposes Dollar row');
 expect(fxCached.Data.activeCoins().join(','), '0,1,2,3', 'cached FX activates Dollar card');
@@ -296,9 +297,22 @@ expect(prefs({blur: 2}).blur(), 2, 'high');
 expect(prefs({blur: 3}).blur(), 1, 'no fourth level');
 expect(prefs({blur: -1}).blur(), 1, 'no negative level');
 expect(prefs({blur: 'high'}).blur(), 1, 'not a number');
-// The canvas the photo is stretched from (home.js): 96, 48 or 24 wide, 16:9.
-expect([0, 1, 2].map(function (b) { var w = 96 >> b; return w + 'x' + Math.round(w * 9 / 16); }).join(' '),
-  '96x54 48x27 24x14', 'the canvas sizes; medium is index.html\'s 48x27');
+// The canvas the photo is stretched from: home.js's own two lines (backdrop()) run with these Prefs, 96, 48 or 24 wide,
+// 16:9; medium, the one until a level is picked, is the size index.html gives the canvases.
+var sizing = /canvas\.width = ([^;\n]*Prefs\.blur\(\)[^;\n]*);[^\n]*\n\s*canvas\.height = ([^;\n]+);/.exec(
+  fs.readFileSync(path.join(__dirname, '..', 'web', 'home.js'), 'utf8'));
+expect(!!sizing, true, 'home.js sizes the background canvas from Prefs.blur()');
+if (sizing) {
+  var canvasFor = new Function('Prefs', 'var canvas = {}; canvas.width = ' + sizing[1] + '; canvas.height = ' + sizing[2] +
+    '; return canvas.width + "x" + canvas.height;');
+  expect([0, 1, 2].map(function (b) { return canvasFor(prefs({blur: b})); }).join(' '), '96x54 48x27 24x14', 'the canvas sizes');
+  var medium = canvasFor(prefs({})).split('x');
+  var html = fs.readFileSync(path.join(__dirname, '..', 'web', 'index.html'), 'utf8');
+  ['bgA', 'bgB'].forEach(function (id) {
+    expect(new RegExp('<canvas id="' + id + '" width="' + medium[0] + '" height="' + medium[1] + '">').test(html), true,
+      id + ' in index.html is the medium canvas, ' + medium.join('x'));
+  });
+}
 
 // The shelf: each saved id once, in order (an LG with a site pinned to its home screen had saved 2065 copies).
 expect(prefs({}).shelf(), null, 'the default shelf until the editor is used');

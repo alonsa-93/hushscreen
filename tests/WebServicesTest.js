@@ -1,6 +1,7 @@
 /*
  * Picks from (web/ on LG and Samsung): which of the TV's apps count as a streaming service, which of TMDB's services
- * go into the list's request, and the app a pick is given. TMDB is a stand-in here. Run by tools/test-web.sh.
+ * go into the list's request, and the app a pick is given. TMDB is a stand-in here.
+ * Run: node tests/WebServicesTest.js (CI: for t in tests/Web*.js; do node "$t" || exit 1; done).
  */
 'use strict';
 var fs = require('fs'), path = require('path'), vm = require('vm');
@@ -62,7 +63,7 @@ function run(apps, stored, at) {
       x.onreadystatechange();
     });
   }
-  var saved = {'framely.prefs': JSON.stringify(stored || {})};
+  var saved = {'hushscreen.prefs': JSON.stringify(stored || {})};
   var sandbox = {
     window: {CONFIG: {tmdbKey: 'k', tmdbRegion: 'FR', showCrypto: false}},
     navigator: {language: 'fr-FR'},

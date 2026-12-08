@@ -1,6 +1,7 @@
 /*
  * Which installed app a service's picks open (Data.appFor, web/ on LG and Samsung), and which app takes a service's
- * place on the shelf (SHELF in home.js): Prime Video, never another Amazon app. Run by tools/test-web.sh.
+ * place on the shelf (SHELF in home.js): Prime Video, never another Amazon app.
+ * Run: node tests/WebPrimeTest.js (CI: for t in tests/Web*.js; do node "$t" || exit 1; done).
  */
 'use strict';
 var fs = require('fs'), path = require('path'), vm = require('vm');

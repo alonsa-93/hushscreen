@@ -1,12 +1,13 @@
 /*
- * Samsung's Home button (web/tv.js, watchBack): when Framely comes back over an app it opened, and when it must not.
+ * Samsung's Home button (web/tv.js, watchBack): when Hushscreen comes back over an app it opened, and when it must not.
  * A stand-in TV with its own clock: a hidden page's timers fire once a second, as on the TV, and the TV's server on
- * port 8001 answers 28 ms after it's asked. Run by tools/test-web.sh.
+ * port 8001 answers 28 ms after it's asked.
+ * Run: node tests/WebHomeButtonTest.js (CI: for t in tests/Web*.js; do node "$t" || exit 1; done).
  */
 'use strict';
 var fs = require('fs'), path = require('path'), vm = require('vm');
 
-var SELF = 'FramelyApp.Framely', HOME_VIEW = 'com.samsung.tv.homeupdateview';
+var SELF = 'HushScreen.Hushscreen', HOME_VIEW = 'com.samsung.tv.homeupdateview';
 
 /**
  * A TV for one test. `tv.server(id, now)` is what port 8001 answers: true or false for `visible`, null for a 404,

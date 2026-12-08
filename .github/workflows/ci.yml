@@ -20,6 +20,8 @@ jobs:
           python-version: '3.12'
       - name: Unit tests (node)
         run: for t in tests/Web*.js; do node "$t" || exit 1; done
+      - name: Unit tests (Python; no network, no extra packages)
+        run: python -m unittest discover -s tests -p "test_*.py"
       - name: Browser scenarios (a simulated TV in headless Chrome)
         run: python tests/web_frame_test.py
       - name: The package builds

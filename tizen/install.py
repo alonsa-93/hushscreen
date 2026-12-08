@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Installs Framely on a Samsung TV in Developer Mode, over the home network, with Python only.
+"""Installs Hushscreen on a Samsung TV in Developer Mode, over the home network, with Python only.
 
     python tizen/install.py 192.168.1.50              # install or update, then open it
     python tizen/install.py 192.168.1.50 --uninstall  # remove it (its settings on the TV go with it)
@@ -19,10 +19,10 @@ import time
 import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-WGT = os.path.join(ROOT, 'Framely-tizen.wgt')
+WGT = os.path.join(ROOT, 'Hushscreen-tizen.wgt')
 PORT = 26101
 MAX_DATA = 4096   # what this side announces; the TV keeps each packet within both sides' maximum
-ON_TV = 'Apps, Settings, Framely, Delete'   # removing it on the TV itself
+ON_TV = 'Apps, Settings, Hushscreen, Delete'   # removing it on the TV itself
 
 
 class Sdb:
@@ -154,6 +154,15 @@ def main():
     if len(args) != 1:
         sys.exit(__doc__)
     ip = args[0]
+    try:
+        run(ip)
+    except (socket.timeout, ConnectionError) as e:
+        # Half-way, the TV went quiet or dropped the connection (it turned off, the Wi-Fi went, Developer Mode ended).
+        sys.exit('The connection to the TV broke off (%s). Check that it is on and still in Developer Mode, then run '
+                 'this again.' % (str(e) or 'timed out'))
+
+
+def run(ip):
     if '--uninstall' in sys.argv:
         with open(os.path.join(ROOT, 'tizen', 'config.xml'), encoding='utf-8') as f:
             _, package = ids(f.read())
@@ -167,7 +176,7 @@ def main():
         sys.exit('Build and sign it first: python tizen/build.py --sign <profile>')
     with zipfile.ZipFile(WGT) as z:
         if 'author-signature.xml' not in z.namelist():
-            sys.exit('Framely-tizen.wgt isn\'t signed, and the TV only installs signed apps: '
+            sys.exit('Hushscreen-tizen.wgt isn\'t signed, and the TV only installs signed apps: '
                      'python tizen/build.py --sign <profile>')
         app_id, package = ids(z.read('config.xml').decode('utf-8'))
 
@@ -177,7 +186,7 @@ def main():
                                          caps.get('platform_version', '?')))
     # Tizen 2.4 names no sdk_toolpath and has no /home/owner.
     default_path = '/opt/usr/apps/tmp' if caps.get('platform_version', '').startswith('2.') else '/home/owner/share/tmp/sdk_tools'
-    remote = caps.get('sdk_toolpath', default_path).rstrip('/') + '/Framely-tizen.wgt'
+    remote = caps.get('sdk_toolpath', default_path).rstrip('/') + '/Hushscreen-tizen.wgt'
     with open(WGT, 'rb') as f:
         data = f.read()
     print('Copying the app to the TV ...')
@@ -187,7 +196,7 @@ def main():
     if not re.search(r'install completed', out):   # cmd_ret:0 comes after failures too
         hint = ''
         if 'different certificate' in out:
-            hint = ('\nThe Framely on the TV was signed with another certificate, and the TV only updates it with the '
+            hint = ('\nThe Hushscreen on the TV was signed with another certificate, and the TV only updates it with the '
                     'same one. Remove it first (python tizen/install.py %s --uninstall), then run this again.' % ip)
         elif 'failed[116]' in out:
             hint = ('\nThe TV stopped before installing anything: it usually has too little free storage left for apps. '
@@ -196,7 +205,7 @@ def main():
     sdb.shell('0 was_execute ' + app_id, r'launched|spend time', 20)
     print('Installed and open on the TV.')
     print('Tip: turn on Autorun Last App in the TV\'s settings (General, Smart Features) and turn off Autorun Smart '
-          'Hub: the TV then turns on into Framely, when Framely was in front at power-off.')
+          'Hub: the TV then turns on into Hushscreen, when Hushscreen was in front at power-off.')
 
 
 if __name__ == '__main__':

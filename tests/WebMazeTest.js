@@ -1,7 +1,8 @@
 /*
  * Picks without a TMDB key (web/data.js, fetchMaze; LG and Samsung): nothing is asked of TVmaze until Home Settings >
  * Picks without a key is on, never with a key, and what comes back is checked before it reaches the screen. Answers
- * here are made up in the shape of TVmaze's. Run by tools/test-web.sh.
+ * here are made up in the shape of TVmaze's.
+ * Run: node tests/WebMazeTest.js (CI: for t in tests/Web*.js; do node "$t" || exit 1; done).
  */
 'use strict';
 var fs = require('fs'), path = require('path'), vm = require('vm');
@@ -53,8 +54,8 @@ var IMAGES = {
 
 function run(opt) {
   var asked = [], kept = {};
-  if (opt.prefs) kept['framely.prefs'] = JSON.stringify(opt.prefs);
-  if (opt.recs) kept['framely.recs'] = JSON.stringify(opt.recs);
+  if (opt.prefs) kept['hushscreen.prefs'] = JSON.stringify(opt.prefs);
+  if (opt.recs) kept['hushscreen.recs'] = JSON.stringify(opt.recs);
   function Xhr() {}
   Xhr.prototype.open = function (method, url) { this.url = url; };
   Xhr.prototype.setRequestHeader = function () {};
@@ -96,7 +97,7 @@ function run(opt) {
   return {Data: Data, Prefs: sandbox.Prefs, asked: asked, maze: maze,
     /** The list as fetched, in its order (what shows this hour starts at another place in it each hour). */
     titles: function () {
-      var recs = JSON.parse(kept['framely.recs'] || '{}').picks || [];
+      var recs = JSON.parse(kept['hushscreen.recs'] || '{}').picks || [];
       return Data.showsOnly() ? recs.map(function (p) { return p.title; }).join(',') : '';
     },
     pick: function (title) { return Data.showcase().filter(function (p) { return p.title === title; })[0]; },

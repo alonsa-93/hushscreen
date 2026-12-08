@@ -58,11 +58,11 @@ var TV = (function () {
     bridge.call(uri, JSON.stringify(params || {}));
   }
 
-  // LG's own screensaver asks every subscribed app first. While Framely is on screen and its own screensaver will
+  // LG's own screensaver asks every subscribed app first. While Hushscreen is on screen and its own screensaver will
   // take over (`hold`, from home.js), it says no; otherwise, and in the background, the TV's runs as before.
   // Only where the TV lets the app subscribe: webOS 3.4 denies the call to Developer Mode apps (getPowerState too), so
   // there the one reply is that refusal, with no timestamp: nothing is held, and saverBridge stays set, so it isn't
-  // tried again. A 60UH6150 didn't start its own screensaver over Framely anyway.
+  // tried again. A 60UH6150 didn't start its own screensaver over Hushscreen anyway.
   var saverBridge = null;
 
   function holdScreenSaver(hold) {
@@ -82,10 +82,11 @@ var TV = (function () {
   // webOS 6 gives Developer Mode apps only the "public" group, which leaves out listLaunchPoints. There the list comes
   // from the TV's remote control API on 127.0.0.1:3000 (the one LG's phone app uses), which takes file:// pages.
   // The TV asks once to allow it; the key it gives back is kept. Newer firmware gives the page its own origin
-  // (file://<app id>-webos), which the API refuses with 1008 "invalid origin": there our JS service (webos/service)
-  // makes the call. So it does where port 3000 resets plain connections (the socket fails before it opens):
-  // the API is on 3001 over TLS there, with the TV's own certificate, which a page can't accept and the service can.
-  var SSAP_KEY = 'framely.ssapKey', SSAP_REFUSED = 'framely.ssapRefused';
+  // (file://<app id>-webos), which the API refuses with 1008 "invalid origin": there the app's own JS service
+  // (<app id>.service, part of an LG package, which this repository doesn't include) makes the call. So it does where
+  // port 3000 resets plain connections (the socket fails before it opens): the API is on 3001 over TLS there, with the
+  // TV's own certificate, which a page can't accept and the service can.
+  var SSAP_KEY = 'hushscreen.ssapKey', SSAP_REFUSED = 'hushscreen.ssapRefused';
 
   /** One call to the remote control API; done(result) with null on failure. */
   function ssap(uri, done) {
@@ -226,7 +227,7 @@ var TV = (function () {
   var SAMSUNG_VIEWER = 'org.tizen.tv-viewer';
 
   // Smart Hub's own home screen, as an app (samsung_hub_shortcut). Opened from a drawer entry on a 2023 CU7000 (Tizen 9)
-  // where another tool had made Framely the Home app; a TV without it answers with an error, and the drawer says so.
+  // where another tool had made Hushscreen the Home app; a TV without it answers with an error, and the drawer says so.
   var SAMSUNG_HUB = 'com.samsung.tv.csfs';
 
   var SAMPLE = [
@@ -274,7 +275,7 @@ var TV = (function () {
     });
   }
 
-  var self = 'framely';
+  var self = 'hushscreen';
   if (webos && window.PalmSystem && window.PalmSystem.identifier) self = window.PalmSystem.identifier.split(' ')[0];
   if (samsung) {
     try { self = window.tizen.application.getCurrentApplication().appInfo.id; } catch (e) {}
@@ -467,7 +468,7 @@ var TV = (function () {
   // MARK: - The antenna
 
   // The last antenna channel seen on screen (the viewer keeps Samsung TV Plus's too, and goes back to it).
-  var CHANNEL_KEY = 'framely.channel';
+  var CHANNEL_KEY = 'hushscreen.channel';
   // The antenna's channels as last listed, by channelKey: noteChannel runs at every return to the home screen, and a
   // satellite list is up to 2,000 channels to read each time. Live TV reads it again, so a new scan is seen there.
   var antenna = null;
@@ -669,10 +670,10 @@ var TV = (function () {
 
   /*
    * Samsung's Home button always opens Smart Hub, and no app may take it (registerKey refuses it). With Home Settings >
-   * Home button > Framely, while an app opened from here is in front, the TV's own server on port 8001 is asked once
+   * Home button > Hushscreen, while an app opened from here is in front, the TV's own server on port 8001 is asked once
    * a second whether it still shows it (GET /api/v2/applications/<id> answers {running, visible}); once it doesn't
-   * (Home, or the app closed), or once Smart Hub's own view starts (homeUp), Framely comes to the front again. Home
-   * pressed in Framely itself still opens Smart Hub, and nothing is asked while no app opened from here is in front.
+   * (Home, or the app closed), or once Smart Hub's own view starts (homeUp), Hushscreen comes to the front again. Home
+   * pressed in Hushscreen itself still opens Smart Hub, and nothing is asked while no app opened from here is in front.
    */
   var back = {timer: null, ids: [], seen: false, away: false, asks: 0, waits: 0, gone: 0, asking: false, on: false};
   // Only a build made with samsung_home_button=true has the manifest for it (tizen/build.py); not Tizen 2.
@@ -722,11 +723,16 @@ var TV = (function () {
     next();
   }
 
-  /** done(true) when one of these apps shows, done(false) when the server knows some of them and none shows, done(null)
-   *  when it answers for none. All are asked at once, by Smart Hub number where it's known. */
+  // What takes the screen without being one of Smart Hub's apps (SAMSUNG_HIDDEN leaves them out of the list): Live TV
+  // and HDMI, in the viewer (a source switched by HDMI-CEC or the Source key, or the TV coming on into one), and TV Plus.
+  // anyVisible asks for them too, or the screen they show would be taken for Smart Hub.
+  var SCREENS = [SAMSUNG_VIEWER, TV_PLUS, 'com.samsung.tv.tvplus'];
+
+  /** done(true) when one of these apps (or the viewer, or TV Plus) shows, done(false) when the server knows some of them
+   *  and none shows, done(null) when it answers for none. All are asked at once, by Smart Hub number where it's known. */
   function anyVisible(ids, done) {
+    ids = ids.concat(SCREENS.filter(function (id) { return ids.indexOf(id) < 0; }));
     var left = ids.length, seen = false, known = false;
-    if (!left) { done(null); return; }
     function one(id) {
       var x = new XMLHttpRequest(), ended = false;
       function end() {
@@ -749,7 +755,7 @@ var TV = (function () {
     for (var i = 0; i < ids.length; i++) one(ids[i]);
   }
 
-  /** Brings Framely to the front. As an app control (the manifest's reload="disable"), the page isn't loaded again. */
+  /** Brings Hushscreen to the front. As an app control (the manifest's reload="disable"), the page isn't loaded again. */
   function comeBack() {
     function launch() { try { window.tizen.application.launch(self); } catch (e) {} }
     try {
@@ -765,12 +771,13 @@ var TV = (function () {
    * `com.samsung.tv.homeupdateview`, which ends again a few seconds later. It went up at every Home press and at no
    * other moment, so its start is a second way to know Home was pressed, next to the server's `visible`, and the only
    * one for apps the server never calls visible: on a 2024 QN85CD it says so of every app installed in Developer Mode
-   * (Framely itself among them), in front or not. Not a documented name: where it's missing, or the
+   * (Hushscreen itself among them), in front or not. Not a documented name: where it's missing, or the
    * list can't be read, only the server counts.
    */
   var HOME_VIEW = 'com.samsung.tv.homeupdateview';
 
-  /** done(true | false) whether Smart Hub's view runs, done(null) if the list can't be read. */
+  /** done(true | false) whether Smart Hub's view runs, done(null) if the list can't be read. A TV without that view
+   *  answers false: only true says anything. */
   function homeUp(done) {
     try {
       window.tizen.application.getAppsContext(function (contexts) {
@@ -844,17 +851,25 @@ var TV = (function () {
   return {
     name: webos ? 'webos' : samsung ? 'tizen' : 'browser',
 
-    /** Samsung: brings Framely to the front from behind another app (bedtime= needs it). */
+    /** Samsung: brings Hushscreen to the front from behind another app (bedtime= needs it). */
     comeBack: function () { if (samsung) comeBack(); },
 
-    /** Samsung: done(true | false) whether one of these apps shows on the screen, done(null) when the TV can't tell. */
+    /** Samsung: done(true | false) whether one of these apps (or Live TV, HDMI or TV Plus) shows on the screen,
+     *  done(null) when the TV can't tell. */
     anyVisible: function (ids, done) { if (samsung) anyVisible(ids, done); else done(null); },
+
+    /** Samsung: done(true) while Smart Hub's own view runs (Home just pressed, on TVs that have it), else false or null. */
+    homeUp: function (done) { if (samsung) homeUp(done); else done(null); },
 
     /** A TV with 1 to 1.5 GB (the lite class above): pictures past 1920 wide are kept from it. */
     lite: lite,
 
     /** Tizen 2.3 and 2.4 don't trust Let's Encrypt's root (getMeteo in data.js): what only answers under it isn't offered. */
     oldRoots: tizen2,
+
+    /** Tizen 2 and 3 (2015-2017 TVs), where an old TLS stack is the known reason https fails: only there may the
+     *  weather fall back to plain http (getMeteo in data.js). Everywhere else it stays on https. */
+    plainWeather: samsung && /Tizen [23]\./.test(navigator.userAgent),
 
     /**
      * Whether an app can open the TV's settings. Not on Tizen 2 (a 2016 KU6300): the "settings" request and
@@ -866,13 +881,13 @@ var TV = (function () {
     /** Whether a pick of this service ("prime") can open on its title here: Watchmode is asked only then. */
     takesTitle: function (service) { return TITLE_LINKS.hasOwnProperty(service); },
 
-    /** Samsung: Home pressed in an app opened from here can bring Framely back (Home Settings > Home button). */
+    /** Samsung: Home pressed in an app opened from here can bring Hushscreen back (Home Settings > Home button). */
     canReturnHome: canReturn,
     returnHome: function (on) { back.on = canReturn && !!on; if (!back.on) stopWatch(); },
 
     /** Samsung, a build made with samsung_hub_shortcut=true: the drawer has a Smart Hub button. */
     canOpenHub: samsung && (window.CONFIG || {}).smartHub === true,
-    /** Opens Samsung's own home screen; done(ok). Never watched for the Home button (watchBack): Framely would come
+    /** Opens Samsung's own home screen; done(ok). Never watched for the Home button (watchBack): Hushscreen would come
      *  back over whatever the person opens from Smart Hub. */
     smartHub: function (done) {
       stopWatch();
@@ -909,7 +924,8 @@ var TV = (function () {
         // every app with its icon; until then, the known apps the TV says it has, while the TV asks once (an answer
         // only counts from the next load on, and a "no" isn't asked again).
         // webOS 3 has neither getAppLoadStatus nor a remote control API that takes file:// pages ("invalid origin"):
-        // there the list comes from the computer (webos/apps.py), built into the LG package.
+        // there the list comes from the computer (CONFIG.installedApps, built into an LG package by a build that this
+        // repository doesn't include).
         var built = (window.CONFIG && CONFIG.installedApps) || [];
         if (built.length) {
           var seen = {};

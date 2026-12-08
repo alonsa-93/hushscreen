@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Builds Framely for Samsung TVs (Tizen): Framely-tizen.wgt, the package the TV installs.
+"""Builds Hushscreen for Samsung TVs (Tizen): Hushscreen-tizen.wgt, the package the TV installs.
 
-    python tizen/build.py                 # Framely-tizen.wgt, not signed yet
+    python tizen/build.py                 # Hushscreen-tizen.wgt, not signed yet
     python tizen/build.py --sign PROFILE  # signed with a certificate profile of Samsung's Tizen tools
     python tizen/build.py --preview       # also leaves the files in out/tizen/ to open index.html in a browser
     python tizen/build.py --config other.properties
@@ -23,7 +23,7 @@ sys.path.insert(0, os.path.join(ROOT, 'tools'))
 import webapp  # noqa: E402
 
 OUT = os.path.join(ROOT, 'out', 'tizen')
-WGT = os.path.join(ROOT, 'Framely-tizen.wgt')
+WGT = os.path.join(ROOT, 'Hushscreen-tizen.wgt')
 
 
 def tizen_cli():
@@ -45,7 +45,7 @@ def sign(profile):
     # In a folder of its own: Samsung's tools stumble on paths outside plain ASCII.
     work = tempfile.mkdtemp()
     try:
-        unsigned, out = os.path.join(work, 'Framely-tizen.wgt'), os.path.join(work, 'signed')
+        unsigned, out = os.path.join(work, 'Hushscreen-tizen.wgt'), os.path.join(work, 'signed')
         os.mkdir(out)
         shutil.copy(WGT, unsigned)
         run = subprocess.run([cli, 'package', '-t', 'wgt', '-s', profile, '-o', out, '--', unsigned],
@@ -62,8 +62,9 @@ def sign(profile):
         sys.exit('The package came back without its signatures.')
 
 
-# What the page needs to come to the front by itself (the Home button, bedtime, the start guard): it keeps running
-# behind other apps (background-support), and coming back doesn't load it again (reload="disable").
+# What the page needs to come to the front by itself (the Home button, bedtime, the start guard) and to see the TV
+# come on in standby (morning_volume): it keeps running behind other apps and in standby (background-support), and
+# coming back doesn't load it again (reload="disable").
 FRONT = '''    <tizen:app-control>
         <tizen:src name="index.html" reload="disable"/>
         <tizen:operation name="http://tizen.org/appcontrol/operation/default"/>
@@ -75,7 +76,8 @@ def manifest_for(config):
     """tizen/config.xml, with what coming to the front needs when a setting asks for it."""
     with open(os.path.join(ROOT, 'tizen', 'config.xml'), encoding='utf-8') as f:
         manifest = f.read()
-    if config.get('homeButton') or config.get('bedtime'):
+    # The same settings as home.js's loop that watches the TV's power (bedtime, the Home button, the morning volume).
+    if config.get('homeButton') or config.get('bedtime') or config.get('morningVolume', -1) >= 0:
         profile, off = '    <tizen:profile name="tv-samsung"/>\n', 'background-support="disable"'
         if manifest.count(profile) != 1 or manifest.count(off) != 1:
             sys.exit('tizen/config.xml changed: tizen/build.py no longer finds where its lines go.')

@@ -1,7 +1,8 @@
 /*
  * Trakt on LG and Samsung (web/trakt.js, web/sha256.js and the picks' mix in web/data.js), against a stand-in for
  * api.trakt.tv and TMDB: the sign-in with a code (PKCE), a code that expires, the lists read page by page, one token
- * renewal at a time, and what the picks show of it. Nothing leaves this computer. Run by tools/test-web.sh.
+ * renewal at a time, and what the picks show of it. Nothing leaves this computer.
+ * Run: node tests/WebTraktTest.js (CI: for t in tests/Web*.js; do node "$t" || exit 1; done).
  */
 'use strict';
 var fs = require('fs'), path = require('path'), vm = require('vm'), crypto = require('crypto');
@@ -145,7 +146,7 @@ var SIGNED_IN = {access: 'ACCESS', refresh: 'REFRESH', expires: 1800000000000 + 
   expect(/^[A-Za-z0-9_-]{43,128}$/.test(last.code_verifier), true, 'a verifier of the length PKCE asks');
   expect(JSON.stringify(p.requests).indexOf('secret') < 0, true, 'no client secret anywhere');
   expect(p.to('/users/settings')[0].headers.authorization, 'Bearer ACCESS', 'the token goes as a header');
-  expect(JSON.parse(store['framely.trakt']).refresh, 'REFRESH', 'the tokens are kept on the TV');
+  expect(JSON.parse(store['hushscreen.trakt']).refresh, 'REFRESH', 'the tokens are kept on the TV');
   var before = p.requests.length;
   p.advance(3600000);
   expect(p.requests.length, before, 'nothing more is asked once signed in');
@@ -154,7 +155,7 @@ var SIGNED_IN = {access: 'ACCESS', refresh: 'REFRESH', expires: 1800000000000 + 
   p.Trakt.signOut();
   p.advance(100);
   expect(p.Trakt.signedIn(), false, 'signed out');
-  expect(store['framely.trakt'], '{}', 'the tokens are gone');
+  expect(store['hushscreen.trakt'], '{}', 'the tokens are gone');
   expect(p.to('/oauth/revoke')[0].body.token, 'ACCESS', 'the token is revoked on Trakt');
 })();
 
@@ -233,7 +234,7 @@ function paged(movies, applied, headers) {
 [[600, 250, true, 3], [600, 100, true, 6], [600, 250, false, 3], [600, 100, false, 7], [250, 250, true, 1], [250, 250, false, 2],
   [600, 0, false, 2], [40, 250, true, 1], [0, 250, true, 1]].forEach(function (c) {
   var label = c[0] + ' watched movies, ' + (c[1] ? c[1] + ' a page' : 'not paged') + (c[2] ? '' : ', the page count hidden');
-  var p = page({traktClientId: 'CLIENT'}, {'framely.trakt': JSON.stringify(SIGNED_IN)}, paged(c[0], c[1], c[2])), got = null;
+  var p = page({traktClientId: 'CLIENT'}, {'hushscreen.trakt': JSON.stringify(SIGNED_IN)}, paged(c[0], c[1], c[2])), got = null;
   p.Trakt.lists(function (err, L) { got = err ? String(err.message) : Object.keys(L.watched).length; });
   p.advance(60000);
   expect(got, c[0], label + ': all of them');
@@ -244,7 +245,7 @@ function paged(movies, applied, headers) {
 // A page of the watched titles failing fails the whole (the picks would bring back what was seen); the watchlist's
 // keeps what came.
 (function () {
-  var p = page({traktClientId: 'CLIENT'}, {'framely.trakt': JSON.stringify(SIGNED_IN)}, function (r) {
+  var p = page({traktClientId: 'CLIENT'}, {'hushscreen.trakt': JSON.stringify(SIGNED_IN)}, function (r) {
     if (/sync\/watched\/movies.*page=2/.test(r.url)) return {status: 502};
     return paged(600, 250, true)(r);
   }), got = 'nothing';
@@ -257,7 +258,7 @@ function paged(movies, applied, headers) {
 // exception there would end the chain, and the picks would never be fetched again until a restart.
 (function () {
   [{}, {error: 'x'}, 'text', [null, {type: 'movie'}]].forEach(function (odd) {
-    var p = page({traktClientId: 'CLIENT'}, {'framely.trakt': JSON.stringify(SIGNED_IN)}, function (r) {
+    var p = page({traktClientId: 'CLIENT'}, {'hushscreen.trakt': JSON.stringify(SIGNED_IN)}, function (r) {
       var t = trakt(r) || '';
       if (t.indexOf('/sync/playback') === 0 || t.indexOf('/recommendations/') === 0) return {status: 200, json: odd};
       return paged(3, 250, true)(r);
@@ -271,7 +272,7 @@ function paged(movies, applied, headers) {
 // MARK: - The token: one renewal at a time, kept when Trakt doesn't answer
 
 (function () {
-  var store = {'framely.trakt': JSON.stringify({access: 'OLD', refresh: 'REFRESH', expires: 1800000000000 + 60000, user: 'ana'})}, answers = [];
+  var store = {'hushscreen.trakt': JSON.stringify({access: 'OLD', refresh: 'REFRESH', expires: 1800000000000 + 60000, user: 'ana'})}, answers = [];
   var p = page({traktClientId: 'CLIENT'}, store, function (r) {
     if (trakt(r) === '/oauth/token') return {status: 200, json: {access_token: 'NEW', refresh_token: 'REFRESH2', expires_in: 86400, created_at: 1800000000}};
     return {status: 200, json: {all: r.headers.authorization}};
@@ -282,10 +283,10 @@ function paged(movies, applied, headers) {
   expect(p.to('/oauth/token').length, 1, 'two requests, one renewal');
   expect(p.to('/oauth/token')[0].body, {refresh_token: 'REFRESH', client_id: 'CLIENT', redirect_uri: 'urn:ietf:wg:oauth:2.0:oob', grant_type: 'refresh_token'}, 'the renewal Trakt expects, without a secret');
   expect(answers, ['Bearer NEW', 'Bearer NEW'], 'both go on with the new token');
-  expect(JSON.parse(store['framely.trakt']).refresh, 'REFRESH2', 'the new refresh token is kept');
-  expect(JSON.parse(store['framely.trakt']).user, 'ana', 'the account name stays');
+  expect(JSON.parse(store['hushscreen.trakt']).refresh, 'REFRESH2', 'the new refresh token is kept');
+  expect(JSON.parse(store['hushscreen.trakt']).user, 'ana', 'the account name stays');
 
-  store = {'framely.trakt': JSON.stringify({access: 'OLD', refresh: 'REFRESH', expires: 0, user: 'ana'})};
+  store = {'hushscreen.trakt': JSON.stringify({access: 'OLD', refresh: 'REFRESH', expires: 0, user: 'ana'})};
   p = page({traktClientId: 'CLIENT'}, store, function () { return null; });
   var error = null;
   p.Trakt.activity(function (err) { error = err; });
@@ -320,7 +321,7 @@ function tmdb(r, trending, fresh) {
 }
 
 (function () {
-  var activity = '2026-11-01T00:00:00.000Z', store = {'framely.trakt': JSON.stringify(SIGNED_IN), 'framely.prefs': JSON.stringify({cards: 5})};
+  var activity = '2026-11-01T00:00:00.000Z', store = {'hushscreen.trakt': JSON.stringify(SIGNED_IN), 'hushscreen.prefs': JSON.stringify({cards: 5})};
   var p = page({traktClientId: 'CLIENT', tmdbKey: 'k', tmdbRegion: 'US'}, store, function (r) {
     var t = trakt(r);
     if (t === null) return r.url.indexOf('https://api.tmdb.org/3') === 0 ? tmdb(r, [1, 2, 3, 4, 5, 6], [7, 8, 9]) : {status: 404};
@@ -347,7 +348,7 @@ function tmdb(r, trending, fresh) {
   expect(['On your watchlist', 'Recommended on Trakt'].indexOf(metas[2]) >= 0, true, 'tagged as such');
   expect(both.slice(3).every(function (x) { return !x.mine && !x.tag; }), true, 'then TMDB\'s');
   expect(keys.indexOf('movie:1') < 0 && keys.indexOf('movie:2') < 0, true, 'none of them watched');
-  var every = JSON.parse(store['framely.recs']).picks.map(function (x) { return x.kind + ':' + x.id; });
+  var every = JSON.parse(store['hushscreen.recs']).picks.map(function (x) { return x.kind + ':' + x.id; });
   expect(every.indexOf('movie:1') < 0 && every.indexOf('movie:2') < 0, true, 'what was watched stays out, from TMDB\'s and from the watchlist');
   expect(every.indexOf('tv:1') >= 0, true, 'a show with a watched movie\'s number is another title');
   expect(p.Data.picks('movie').every(function (x) { return x.kind === 'movie'; }), true, 'the Movies tab holds movies');
@@ -381,12 +382,12 @@ function tmdb(r, trending, fresh) {
 
 // Never signed in: the saved list's stamp is what it was before Trakt came, so an update fetches nothing again.
 (function () {
-  var store = {'framely.prefs': JSON.stringify({cards: 3})};
+  var store = {'hushscreen.prefs': JSON.stringify({cards: 3})};
   var p = page({tmdbKey: 'k', tmdbRegion: 'US'}, store, function (r) { return r.url.indexOf('https://api.tmdb.org/3') === 0 ? tmdb(r, [1, 2, 3, 4], [5, 6]) : {status: 404}; });
   p.Data.setApps([{id: 'netflix', title: 'Netflix'}]);
   p.Data.traktChanged();
   p.advance(60000);
-  expect(/:trakt|::/.test(JSON.parse(store['framely.recs']).stamp), false, 'no Trakt in the stamp without a sign-in');
+  expect(/:trakt|::/.test(JSON.parse(store['hushscreen.recs']).stamp), false, 'no Trakt in the stamp without a sign-in');
   expect(p.Data.picks(null).length, 3, 'the picks as before');
 })();
 

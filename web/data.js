@@ -59,7 +59,7 @@ var Place = (function () {
 
 var Prefs = (function () {
   'use strict';
-  var KEY = 'framely.prefs';
+  var KEY = 'hushscreen.prefs';
   var v = {};
   try { v = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) {}
   function save() { try { localStorage.setItem(KEY, JSON.stringify(v)); } catch (e) {} }
@@ -153,7 +153,7 @@ var Prefs = (function () {
       var a = pick('inputsHidden', null);
       return a instanceof Array ? a : (this.liveInput() ? [] : ['live']);
     },
-    /** Samsung: Home pressed in an app opened from here brings Framely back (a build with samsung_home_button, until
+    /** Samsung: Home pressed in an app opened from here brings Hushscreen back (a build with samsung_home_button, until
      * turned off on the TV; otherwise Smart Hub's Home). */
     homeReturns: function () { return pick('homeReturns', CONFIG.homeButton === true) === true; },
     /** Home Settings > Clock: '24' or '12', or 'auto' for the language's own; config.properties' clock_format until
@@ -174,8 +174,8 @@ var Prefs = (function () {
 var Data = (function () {
   'use strict';
 
-  function store(key, value) { try { localStorage.setItem('framely.' + key, JSON.stringify(value)); } catch (e) {} }
-  function stored(key) { try { return JSON.parse(localStorage.getItem('framely.' + key)); } catch (e) { return null; } }
+  function store(key, value) { try { localStorage.setItem('hushscreen.' + key, JSON.stringify(value)); } catch (e) {} }
+  function stored(key) { try { return JSON.parse(localStorage.getItem('hushscreen.' + key)); } catch (e) { return null; } }
 
   /** GET a JSON document; done(error, json). */
   function get(url, headers, done) {
@@ -197,14 +197,15 @@ var Data = (function () {
   }
 
   /**
-   * Open-Meteo, over plain http where https fails: its certificate chains to Let's Encrypt's ISRG root, which 2015 and
-   * 2016 TVs (Tizen 2.3 and 2.4) don't trust. Only the city's coordinates and the forecast go in the clear. Each call
-   * tries https first, so a newer TV whose request once timed out doesn't stay on http.
+   * Open-Meteo, over plain http where https fails on an old TV: its certificate chains to Let's Encrypt's ISRG root,
+   * which 2015 and 2016 TVs (Tizen 2.3 and 2.4) don't trust. Only on Tizen 2 and 3 (TV.plainWeather), and only the
+   * city's coordinates and the forecast go in the clear; anywhere else a failed request is just tried again later, over
+   * https. Each call tries https first, so a TV whose request once timed out doesn't stay on http.
    */
   function getMeteo(path, done) {
     get('https://' + path, {}, function (err, body) {
       // A certificate the TV doesn't trust ends as a network error: status 0, or onerror.
-      if (err && /^(no connection|HTTP 0)$/.test(err.message)) {
+      if (err && TV.plainWeather && /^(no connection|HTTP 0)$/.test(err.message)) {
         get('http://' + path, {}, done);
         return;
       }
@@ -246,9 +247,12 @@ var Data = (function () {
       temp: o.current.temperature_2m, code: o.current.weather_code, isDay: o.current.is_day !== 0,
       max: dl.temperature_2m_max[0], min: dl.temperature_2m_min[0],
       uv: dl.uv_index_max ? dl.uv_index_max[0] : null,
-      // Today's own sky and chance of rain (today_weather= in config.properties).
+      // Today's own sky and chance of rain (today_weather= in config.properties), and when that first day of the
+      // forecast starts and ends at the city: after midnight a forecast kept from yesterday starts with yesterday.
       dayCode: dl.weather_code ? dl.weather_code[0] : undefined,
       rainChance: dl.precipitation_probability_max ? dl.precipitation_probability_max[0] : null,
+      dayFrom: dl.time ? localTime(dl.time[0] + 'T00:00', off) : 0,
+      dayUntil: dl.time && dl.time[1] ? localTime(dl.time[1] + 'T00:00', off) : 0,
       sunrise: localTime(dl.sunrise[0], off), sunset: localTime(dl.sunset[0], off), hours: [], days: []
     };
     // The 15-minute steps, [start, rain]: a step counts as rain from a 50% chance or 0.2 mm of it. rainIn reads them at

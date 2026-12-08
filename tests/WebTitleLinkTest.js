@@ -1,6 +1,7 @@
 /*
  * A pick opened on its title (web/tv.js, with a watchmode_key): what each TV's launch call is sent for Watchmode's
- * address of the title, and which services are looked up at all (TV.takesTitle). Run by tools/test-web.sh.
+ * address of the title, and which services are looked up at all (TV.takesTitle).
+ * Run: node tests/WebTitleLinkTest.js (CI: for t in tests/Web*.js; do node "$t" || exit 1; done).
  */
 'use strict';
 var fs = require('fs'), path = require('path'), vm = require('vm');
@@ -24,7 +25,7 @@ function lg(calls) {
   s.window.PalmServiceBridge = function () {
     this.call = function (uri, params) { calls.push({uri: uri, params: JSON.parse(params)}); };
   };
-  s.window.PalmSystem = {identifier: 'framely-webos 1001'};
+  s.window.PalmSystem = {identifier: 'hushscreen-webos 1001'};
   vm.runInNewContext(code, s, {filename: 'web/tv.js'});
   return s.TV;
 }
@@ -37,7 +38,7 @@ function samsungTv(calls) {
     application: {
       launch: function (id, ok) { calls.push('plain'); ok(); },
       launchAppControl: function (control, id, ok) { calls.push(control.data[0].value[0]); ok(); },
-      getCurrentApplication: function () { return {appInfo: {id: 'FramelyApp.Framely'}}; }
+      getCurrentApplication: function () { return {appInfo: {id: 'HushScreen.Hushscreen'}}; }
     },
     ApplicationControl: function (operation, uri, mime, category, data) { this.operation = operation; this.data = data; },
     ApplicationControlData: function (key, value) { this.key = key; this.value = value; }

@@ -1,7 +1,8 @@
 """The web app's files and settings, for tizen/build.py.
 
 The settings come from config.properties (a copy of config.example.properties). --generic leaves it out: no keys, and
-the TV's time zone picks the city, the currency and the region.
+the TV's time zone picks the city, the currency and the region. Photos (wallpaper=) go in without their EXIF, XMP and
+other metadata (camera, date, GPS position): see jpeg_without_metadata.
 """
 import json
 import os
@@ -13,7 +14,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ASSETS = os.path.join(ROOT, 'assets')
 
 GENERIC = {'tmdbKey': '', 'tmdbRegion': '', 'latitude': '', 'longitude': '', 'city': '', 'language': 'auto',
-           'currency': '', 'temperature': 'auto', 'theme': 'auto', 'showCrypto': True, 'hideAnimation': False,
+           'currency': '', 'temperature': 'auto', 'theme': 'auto', 'showCrypto': False, 'hideAnimation': False,
            'kidsPicks': False, 'hideApps': [], 'shelfApps': [], 'drawerFirst': False, 'smartHub': False,
            'openPicksIn': 'apps', 'clockFormat': 'auto'}
 
@@ -22,16 +23,24 @@ def config_from_args(args):
     """The settings for these command-line arguments (--generic, --config PATH or config.properties)."""
     if '--generic' in args:
         return dict(GENERIC)
-    path = os.path.join(ROOT, 'config.properties')
     if '--config' in args:
-        path = os.path.abspath(args[args.index('--config') + 1])
+        at = args.index('--config') + 1
+        if at >= len(args):
+            sys.exit('--config needs a file: --config other.properties')
+        path = os.path.abspath(args[at])
+        if not os.path.isfile(path):
+            sys.exit('%s not found.' % path)
+        return read_config(path)
+    path = os.path.join(ROOT, 'config.properties')
+    if not os.path.exists(path):
+        # The first build: the example's city and choices would only be a stranger's, so it stops here.
+        shutil.copy(os.path.join(ROOT, 'config.example.properties'), path)
+        sys.exit('Created config.properties from config.example.properties: fill in your city and your choices '
+                 'there, then build again.')
     return read_config(path)
 
 
 def read_config(path):
-    if not os.path.exists(path):
-        shutil.copy(os.path.join(ROOT, 'config.example.properties'), path)
-        print('Created config.properties: fill in your city and your choices there, then build again.')
     values = {}
     try:
         with open(path, encoding='utf-8-sig') as f:
@@ -73,17 +82,28 @@ def read_config(path):
         sys.exit('config.properties: morning_hours must be two hours such as 5-10 (got "%s")' % hours)
     clock = values.get('clock_format', '').strip()
 
+    def within(key, default, low, high):
+        v = number(key, default)
+        if not low <= float(v) <= high:
+            sys.exit('config.properties: %s must be between %s and %s (got "%s")' % (key, low, high, v))
+        return v
+
+    volume = whole('morning_volume', '-1')
+    if volume != -1 and not 0 <= volume <= 100:
+        sys.exit('config.properties: morning_volume must be -1 (unchanged) or 0 to 100 (got "%s")' % volume)
+
     return {
         'tmdbKey': values.get('tmdb_key', ''),
         'tmdbRegion': values.get('tmdb_region', 'US') or 'US',
-        'latitude': number('latitude', '40.7128'),
-        'longitude': number('longitude', '-74.0060'),
+        'latitude': within('latitude', '40.7128', -90, 90),
+        'longitude': within('longitude', '-74.0060', -180, 180),
         'city': values.get('city', ''),
         'language': values.get('language', 'auto') or 'auto',
         'currency': values.get('currency', 'USD') or 'USD',
         'temperature': values.get('temperature', 'auto') or 'auto',
         'theme': values.get('theme', 'auto') or 'auto',
-        'showCrypto': values.get('show_crypto', 'true').lower() != 'false',
+        # Off unless asked for: the drawer then asks Binance for prices from the home network.
+        'showCrypto': flag('show_crypto', 'false'),
         'hideAnimation': flag('hide_animation', 'false'),
         # Picks only rated L or 10 in Brazil, without horror, thriller or crime. Not in Home Settings: kids can't undo it.
         'kidsPicks': flag('kids_picks', 'false'),
@@ -94,7 +114,7 @@ def read_config(path):
         'watchmodeKey': values.get('watchmode_key', '').strip(),
         'shelfApps': items('shelf_apps'),
         'drawerFirst': flag('drawer_first', 'false'),
-        # Home pressed in an app opened from here, or Smart Hub coming up over Framely, brings Framely back. It changes
+        # Home pressed in an app opened from here, or Smart Hub coming up over Hushscreen, brings Hushscreen back. It changes
         # the package's manifest (tizen/build.py).
         'homeButton': flag('samsung_home_button', 'false'),
         # A Smart Hub button in the drawer.
@@ -119,7 +139,7 @@ def read_config(path):
         'bedtimeHint': values.get('bedtime_hint', '').strip() or 'לחיצה על כפתור כלשהו בשלט סוגרת את ההודעה',
         'bedtimeOff': whole('bedtime_off_seconds', '-1'),
         # The first time the TV comes on in morning_hours, its volume goes to morning_volume.
-        'morningVolume': whole('morning_volume', '-1'),
+        'morningVolume': volume,
         'morningHours': hours,
     }
 
@@ -139,6 +159,98 @@ def wallpaper_file(path):
     if not path.lower().endswith(('.jpg', '.jpeg')):
         sys.exit('config.properties: wallpaper must be a .jpg or a folder of them (got %s)' % path)
     return [path]
+
+
+# JPEG segments kept: the picture itself, JFIF (APP0), the color profile (APP2 ICC_PROFILE) and Adobe's color transform
+# (APP14). The rest of APP1 to APP15 goes (EXIF and XMP: camera, date, GPS position; IPTC; makers' notes), with
+# comments (COM) and whatever follows the picture's end (a phone's second image: a depth map, an HDR layer, with
+# their own EXIF). Only the EXIF orientation is carried over, in a new EXIF of its own, so a portrait photo still
+# stands upright. Nothing is decoded or compressed again: the picture's bytes stay as they were.
+def jpeg_without_metadata(data, name):
+    """The photo's bytes without its metadata; stops the build for a file that isn't a JPEG it can read."""
+    def bad(why):
+        sys.exit('config.properties: wallpaper %s %s, so its camera and location data can\'t be taken out: it isn\'t '
+                 'built in. Save it again as a JPEG (tools/tv_photos.py does).' % (name, why))
+
+    if data[:2] != b'\xff\xd8':
+        bad('is not a JPEG')
+    out, orientation, i, n = [b'\xff\xd8'], 1, 2, len(data)
+    while True:
+        if i >= n or data[i] != 0xFF:
+            bad('is damaged')
+        while i < n and data[i] == 0xFF:   # fill bytes before a marker
+            i += 1
+        if i >= n:
+            bad('is cut short')
+        marker = data[i]
+        i += 1
+        if marker == 0xD9:   # the end of the picture: anything after it goes
+            out.append(b'\xff\xd9')
+            break
+        if 0xD0 <= marker <= 0xD7 or marker == 0x01:   # markers without a length
+            out.append(bytes((0xFF, marker)))
+            continue
+        length = int.from_bytes(data[i:i + 2], 'big')
+        if length < 2 or i + length > n:
+            bad('is damaged')
+        body = data[i + 2:i + length]
+        segment = bytes((0xFF, marker)) + data[i:i + length]
+        i += length
+        if marker == 0xE1 and body[:6] == b'Exif\0\0':
+            orientation = exif_orientation(body[6:])
+        app = 0xE0 <= marker <= 0xEF or marker == 0xFE
+        if not app or marker in (0xE0, 0xEE) or (marker == 0xE2 and body[:12] == b'ICC_PROFILE\0'):
+            out.append(segment)
+        if marker == 0xDA:   # a scan: its coded data runs to the next marker (0xFF 0x00 and RSTn are inside it)
+            j = i
+            while True:
+                j = data.find(b'\xff', j)
+                if j < 0 or j + 1 >= n:
+                    bad('is cut short')
+                if data[j + 1] == 0x00 or 0xD0 <= data[j + 1] <= 0xD7:
+                    j += 2
+                    continue
+                break
+            out.append(data[i:j])
+            i = j
+    if orientation != 1:
+        # After JFIF when there is one (it has to come first), else right after the start.
+        at = 2 if len(out) > 1 and out[1][:2] == b'\xff\xe0' else 1
+        out.insert(at, exif_with_orientation(orientation))
+    return b''.join(out)
+
+
+def exif_orientation(tiff):
+    """The Orientation tag (1 to 8) of an EXIF block's first IFD, 1 when there is none."""
+    order = {b'II': 'little', b'MM': 'big'}.get(tiff[:2])
+    if not order or len(tiff) < 8:
+        return 1
+    ifd = int.from_bytes(tiff[4:8], order)
+    if ifd + 2 > len(tiff):
+        return 1
+    for k in range(int.from_bytes(tiff[ifd:ifd + 2], order)):
+        e = ifd + 2 + 12 * k
+        if e + 12 > len(tiff):
+            break
+        if int.from_bytes(tiff[e:e + 2], order) == 0x0112 and int.from_bytes(tiff[e + 2:e + 4], order) == 3:
+            v = int.from_bytes(tiff[e + 8:e + 10], order)
+            return v if 1 <= v <= 8 else 1
+    return 1
+
+
+def exif_with_orientation(orientation):
+    """An APP1 EXIF segment holding nothing but the Orientation tag."""
+    tiff = (b'MM\x00\x2a' + (8).to_bytes(4, 'big') + (1).to_bytes(2, 'big')
+            + (0x0112).to_bytes(2, 'big') + (3).to_bytes(2, 'big') + (1).to_bytes(4, 'big')
+            + orientation.to_bytes(2, 'big') + b'\0\0' + (0).to_bytes(4, 'big'))
+    body = b'Exif\0\0' + tiff
+    return b'\xff\xe1' + (len(body) + 2).to_bytes(2, 'big') + body
+
+
+def js_json(value, **options):
+    """JSON for a script: U+2028 and U+2029 are line breaks inside a JavaScript string before ES2019 (the TVs'
+    Chromium), where JSON allows them raw, so they're written as escapes."""
+    return json.dumps(value, ensure_ascii=False, **options).replace('\u2028', '\\u2028').replace('\u2029', '\\u2029')
 
 
 def coins():
@@ -167,7 +279,7 @@ def files(config, made_by):
     for i, path in enumerate(config.pop('wallpaperFile', []) or []):
         name = 'wallpapers/%02d.jpg' % (i + 1)
         with open(path, 'rb') as f:
-            out[name] = f.read()
+            out[name] = jpeg_without_metadata(f.read(), path)
         shown.append(name)
     if shown:
         config['wallpaper'] = shown[0]
@@ -182,11 +294,10 @@ def files(config, made_by):
     for name in sorted(os.listdir(icons)):
         with open(os.path.join(icons, name), 'rb') as f:
             out['icons/' + name] = f.read()
-    out['config.js'] = ('/* Generated by %s. */\nwindow.CONFIG = %s;\n'
-                        % (made_by, json.dumps(config, ensure_ascii=False))).encode('utf-8')
+    out['config.js'] = ('/* Generated by %s. */\nwindow.CONFIG = %s;\n' % (made_by, js_json(config))).encode('utf-8')
     out['coins.js'] = ('window.COINS = %s;\n' % json.dumps(coins())).encode('utf-8')
     out['i18n.js'] = ('/* Generated by %s from assets/i18n. */\nwindow.I18N_CATALOGUES = %s;\n'
-                      % (made_by, json.dumps(catalogues(), ensure_ascii=False, separators=(',', ':')))).encode('utf-8')
+                      % (made_by, js_json(catalogues(), separators=(',', ':')))).encode('utf-8')
     symbols = os.path.join(ASSETS, 'symbols')
     for name in sorted(os.listdir(symbols)):
         if name.endswith('.png') or name.startswith('LICENSE'):

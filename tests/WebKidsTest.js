@@ -1,7 +1,8 @@
 /*
  * kids_picks (web/ on LG and Samsung): with it on, only titles TMDB rates L or 10 for Brazil reach the picks and the
  * screensaver, whatever list they came from; with it off, nothing about the requests or the picks changes.
- * A stand-in answers for TMDB (the shapes of its /discover, /trending and details answers). Run by tools/test-web.sh.
+ * A stand-in answers for TMDB (the shapes of its /discover, /trending and details answers).
+ * Run: node tests/WebKidsTest.js (CI: for t in tests/Web*.js; do node "$t" || exit 1; done).
  */
 'use strict';
 var fs = require('fs'), path = require('path'), vm = require('vm');
@@ -141,7 +142,7 @@ function expect(actual, want, label) {
   console.error('FAIL ' + label + ': got ' + JSON.stringify(actual) + ', want ' + JSON.stringify(want));
 }
 function keys(list) { return list.map(function (p) { return p.kind + ':' + p.id; }).sort().join(' '); }
-function kept(tv) { return keys(JSON.parse(tv.storage['framely.recs'] || '{}').picks || []); }
+function kept(tv) { return keys(JSON.parse(tv.storage['hushscreen.recs'] || '{}').picks || []); }
 /** Everything the home screen and the screensaver can show, over a day's hours. */
 function shown(tv) {
   var seen = {}, out = [];
@@ -164,7 +165,7 @@ expect(asked(off, 'certification'), 0, 'off: no rating filter');
 expect(asked(off, 'release_dates') + asked(off, 'content_ratings'), 0, 'off: no ratings asked');
 expect(asked(off, 'without_genres'), 0, 'off: no genre left out');
 expect(checks(off), 0, 'off: no extra request per title');
-expect(off.storage.hasOwnProperty('framely.ratings'), false, 'off: nothing remembered');
+expect(off.storage.hasOwnProperty('hushscreen.ratings'), false, 'off: nothing remembered');
 expect(kept(off), keys(TITLES), 'off: every title');
 
 // On: only L or 10 in Brazil, from trending and from the new releases, movies and shows.
@@ -188,7 +189,7 @@ expect(param(both.urls.filter(function (u) { return u.indexOf('/discover/movie')
 expect(shown(both), 'movie:1 movie:6 movie:8 tv:21 tv:23 tv:26', 'with hide_animation: what shows');
 
 // The answers are remembered: the next list (6 hours later) asks about no title again, and 31 days later about all.
-var before = checks(on), ratings = Object.keys(JSON.parse(on.storage['framely.ratings'])).length;
+var before = checks(on), ratings = Object.keys(JSON.parse(on.storage['hushscreen.ratings'])).length;
 on.clock.now += 7 * 3600000;
 on.Data.refresh();
 expect(checks(on), before, 'remembered for the next list');
@@ -196,7 +197,7 @@ expect(shown(on), ALLOWED.slice().sort().join(' '), 'the next list shows the sam
 on.clock.now += 31 * DAY;
 on.Data.refresh();
 expect(checks(on) > before, true, 'asked again after 30 days');
-expect(Object.keys(JSON.parse(on.storage['framely.ratings'])).length, ratings, 'one answer per title');
+expect(Object.keys(JSON.parse(on.storage['hushscreen.ratings'])).length, ratings, 'one answer per title');
 
 // The app opened again (the TV's storage): the remembered answers still decide, with TMDB out of reach.
 var again = start({kidsPicks: true}, on.storage, {failing: {}, down: true});

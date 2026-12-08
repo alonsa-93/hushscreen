@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<widget xmlns="http://www.w3.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/widgets" id="https://github.com/alonsa-93/framely" version="1.0.0" viewmodes="maximized">
-    <tizen:application id="FramelyApp.Framely" package="FramelyApp" required_version="2.3"/>
-    <name>Framely</name>
+<widget xmlns="http://www.w3.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/widgets" id="https://github.com/alonsa-93/hushscreen" version="1.0.0" viewmodes="maximized">
+    <tizen:application id="HushScreen.Hushscreen" package="HushScreen" required_version="2.3"/>
+    <name>Hushscreen</name>
     <author href="https://github.com/alonsa-93">alonsa-93</author>
     <description>A family photo frame and home screen for Samsung TVs.</description>
     <content src="index.html"/>

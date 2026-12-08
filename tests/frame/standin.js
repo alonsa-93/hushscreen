@@ -5,16 +5,20 @@
  */
 (function () {
   'use strict';
-  var SELF = 'FramelyApp.Framely';
+  var SELF = 'HushScreen.Hushscreen';
   var RealDate = Date, scenario = (location.search.match(/scenario=([\w-]+)/) || [])[1] || '';
   var S = window.TVSIM = {
     scenario: scenario, now: 0, hidden: false, power: 'on', serverUp: true, allow: true, front: SELF, stubborn: false,
+    homeView: false,
     backs: [], keys: [], sockets: [], volumes: [], savers: [], log: [],
     // The apps Smart Hub lists, and the id the TV's server knows each by (the Smart Hub number where it has one).
     apps: [{id: 'org.tizen.netflix-app', name: 'Netflix'}, {id: '9Ur5IzDKqV.TizenYouTube', name: 'YouTube'},
       {id: 'rJeHak5zRg.Spotify', name: 'Spotify'}],
     serverIds: {'3201907018807': 'org.tizen.netflix-app', '111299001912': '9Ur5IzDKqV.TizenYouTube',
-      '3201606009684': 'rJeHak5zRg.Spotify'}
+      '3201606009684': 'rJeHak5zRg.Spotify',
+      // Live TV and HDMI: Samsung's viewer, which Smart Hub doesn't list. Assumed: the server knows it by its Tizen id,
+      // as it does other apps; not yet checked on a TV (where it doesn't, it can't be told from Smart Hub).
+      'org.tizen.tv-viewer': 'org.tizen.tv-viewer'}
   };
   try { localStorage.clear(); } catch (e) {}
 
@@ -23,7 +27,8 @@
   S.start = function (y, mo, d, h, mi, s) { S.now = new RealDate(y, mo, d, h, mi, s || 0).getTime(); };
   // Each scenario starts at its own hour (the app reads the clock as it loads).
   var STARTS = {'bedtime': [21, 29, 30], 'bedtime-tv-off': [21, 29, 30], 'midnight': [23, 57, 30], 'wake': [6, 40, 0],
-    'flaky': [6, 40, 0]};
+    'flaky': [6, 40, 0], 'late-start': [21, 36, 0], 'standby-silent': [21, 29, 30], 'gap-wake': [6, 40, 0],
+    'stall-netflix': [7, 0, 0], 'stall-hdmi': [12, 0, 0], 'today-weather': [23, 58, 0]};
   var hms = STARTS[scenario] || [12, 0, 0];
   S.start(2026, 11, 8, hms[0], hms[1], hms[2]);
   window.addEventListener('error', function (e) { S.log.push('page error: ' + e.message + ' (' + e.filename + ':' + e.lineno + ')'); });
@@ -64,6 +69,8 @@
     }
     S.now = until;
   };
+  /** The page frozen for ms (the TV in deep standby): nothing runs, then everything queued comes due. */
+  S.freeze = function (ms) { queue.forEach(function (q) { q.at += ms; }); S.now += ms; };
   /** The clock's time as HH:MM:SS. */
   S.time = function (t) { var d = new RealDate(t === undefined ? S.now : t); return d.toTimeString().slice(0, 8); };
 
@@ -76,11 +83,14 @@
     S.hidden = hidden;
     document.dispatchEvent(new Event('visibilitychange'));
   };
-  /** Smart Hub over Framely: the Home button, or Smart Hub's own start at power-on. */
+  /** Smart Hub over Hushscreen: the Home button, or Smart Hub's own start at power-on. */
   S.smartHub = function () { S.setFront('smarthub'); };
-  /** An app takes the screen without a key pressed in Framely (the remote's Netflix button, a phone casting). */
+  /** An app takes the screen without a key pressed in Hushscreen (the remote's Netflix button, a phone casting). */
   S.appButton = function (id) { S.setFront(id); };
-  /** A key pressed in Framely. */
+  /** Hushscreen opened again from outside (the computer's watcher over SDB) while it runs behind another app: the TV
+   *  tells the page (appcontrol), and leaves the front to the page. */
+  S.relaunch = function () { window.dispatchEvent(new Event('appcontrol')); };
+  /** A key pressed in Hushscreen. */
   S.key = function (code) {
     var e = new Event('keydown', {bubbles: true, cancelable: true});
     e.keyCode = e.which = code;
@@ -152,7 +162,7 @@
   };
   window.WebSocket = FakeSocket;
 
-  // MARK: - Tizen's APIs, as far as Framely uses them
+  // MARK: - Tizen's APIs, as far as Hushscreen uses them
   window.tizen = {
     application: {
       getCurrentApplication: function () { return {appInfo: {id: SELF, version: '1.0.0'}, hide: function () { S.smartHub(); }}; },
@@ -162,7 +172,12 @@
       getAppInfo: function () { throw new Error('not installed'); },
       launch: function (id, ok) { launched(id); if (ok) later(1, ok); },
       launchAppControl: function (control, id, ok) { launched(id); if (ok) later(1, ok); },
-      getAppsContext: function (ok) { later(5, function () { ok([{appId: S.front}]); }); }
+      // With homeView, Smart Hub runs its own view while it shows (Tizen 9's com.samsung.tv.homeupdateview, TV.homeUp).
+      getAppsContext: function (ok) {
+        later(5, function () {
+          ok(S.homeView && S.front === 'smarthub' ? [{appId: S.front}, {appId: 'com.samsung.tv.homeupdateview'}] : [{appId: S.front}]);
+        });
+      }
     },
     ApplicationControl: function (operation) { this.operation = operation; },
     ApplicationControlData: function (key, value) { this.key = key; this.value = value; },
@@ -184,6 +199,21 @@
   window.CONFIG.bedtimeText = 'Good night';
   window.CONFIG.bedtimeHint = 'Any key closes this';
   if (scenario === 'midnight') { window.CONFIG.bedtime = '23:58'; window.CONFIG.bedtimeOff = 180; }
-  if (scenario === 'stubborn') window.CONFIG.homeButton = false;   // only the start guard, to see its cap
-  if (scenario === 'bedtime-tv-off' || scenario === 'wake') S.power = 'standby';
+  if (scenario === 'stubborn' || scenario === 'reopen-over-hub') window.CONFIG.homeButton = false;   // only the start guard
+  if (scenario === 'bedtime-tv-off' || scenario === 'wake' || scenario === 'standby-silent') S.power = 'standby';
+  if (scenario === 'standby-silent') S.serverUp = false;   // some TVs' server doesn't answer at all in standby
+  if (scenario === 'today-weather') {
+    // today_weather= with °F, and the forecast Hushscreen kept from earlier today (offline here: it stays the one).
+    window.CONFIG.todayWeather = 'Today';
+    window.CONFIG.temperature = 'F';
+    window.CONFIG.latitude = '32.0853';
+    window.CONFIG.longitude = '34.7818';
+    var off = -new RealDate(S.now).getTimezoneOffset() * 60;   // the city in the browser's own time zone
+    localStorage.setItem('hushscreen.weather', JSON.stringify({place: '32.0853,34.7818', at: S.now - 3600000, query: '', body: {
+      utc_offset_seconds: off, current: {temperature_2m: 15, weather_code: 3, is_day: 0},
+      daily: {time: ['2026-12-08', '2026-12-09'], temperature_2m_max: [21.4, 19], temperature_2m_min: [10.6, 9],
+        sunrise: ['2026-12-08T06:30', '2026-12-09T06:31'], sunset: ['2026-12-08T16:35', '2026-12-09T16:35'],
+        weather_code: [3, 61], uv_index_max: [3, 2], precipitation_probability_max: [20, 80]},
+      hourly: {time: [], temperature_2m: [], weather_code: [], is_day: []}}}));
+  }
 })();

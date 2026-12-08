@@ -1,6 +1,7 @@
 /*
  * Samsung TV Plus as a Live TV button choice (web/tv.js): offered only where the TV has the app, asked once, and
- * opened as an app, never through the viewer or the tuner. Run by tools/test-web.sh.
+ * opened as an app, never through the viewer or the tuner.
+ * Run: node tests/WebTvPlusTest.js (CI: for t in tests/Web*.js; do node "$t" || exit 1; done).
  */
 'use strict';
 var fs = require('fs'), path = require('path'), vm = require('vm');
@@ -15,7 +16,7 @@ function tv(kind, installed) {
   if (kind === 'tizen') {
     window.tizen = {
       application: {
-        getCurrentApplication: function () { return {appInfo: {id: 'FramelyApp.Framely'}, hide: function () {}}; },
+        getCurrentApplication: function () { return {appInfo: {id: 'HushScreen.Hushscreen'}, hide: function () {}}; },
         getAppInfo: function (id) {
           log.asked++;
           if (installed === 'null') return null;   // firmware that answers nothing instead of throwing

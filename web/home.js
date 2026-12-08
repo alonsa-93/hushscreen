@@ -676,7 +676,7 @@
     img.src = url;
   }
 
-  // As HomeView's bgFollow: the background follows the focused pick.
+  // The background follows the focused pick, half a second after the focus rests on it.
   var BG_FOLLOW_MS = 500, bgTimer = 0;
 
   /** The focused pick's photo as the background once the focus has rested on it: a quick run along the row fades once. */
@@ -705,13 +705,16 @@
     82: 'ממטרים עזים', 85: 'שלג', 86: 'שלג', 95: 'סופת רעמים', 96: 'סופת רעמים וברד', 99: 'סופת רעמים וברד'};
 
   function renderToday() {
-    var t = $('clock').querySelector('.today'), w = Data.weather;
-    if (!CONFIG.todayWeather || !w || w.dayCode === undefined) { t.textContent = ''; return; }
+    var t = $('clock').querySelector('.today'), w = Data.weather, now = Date.now();
+    // Only while the forecast's first day is today: past midnight a kept forecast would give yesterday's.
+    var today = w && w.dayFrom <= now && now < (w.dayUntil || w.dayFrom + 24 * 3600000);
+    if (!CONFIG.todayWeather || !today || w.dayCode === undefined) { t.textContent = ''; return; }
     var hebrew = /[֐-׿]/.test(CONFIG.todayWeather), rain = w.rainChance;
     var sky = hebrew ? (TODAY_SKY[w.dayCode] || 'מזג אוויר משתנה') : Data.condition(w.dayCode, true);
-    var parts = [CONFIG.todayWeather + ': ' + sky, Math.round(w.min) + '°–' + Math.round(w.max) + '°'];
+    // The weather card's degrees: °F where the TV or Home Settings says so, in the language's digits.
+    var parts = [CONFIG.todayWeather + ': ' + sky, Data.degrees(w.min) + '–' + Data.degrees(w.max)];
     if (rain !== null && rain !== undefined) {
-      if (hebrew) parts.push(rain >= 50 ? 'צפוי גשם (' + rain + '%)' : rain + '% סיכוי לגשם');
+      if (hebrew) parts.push(rain >= 50 ? 'צפוי גשם (' + I18N.digits(rain) + '%)' : I18N.digits(rain) + '% סיכוי לגשם');
       else parts.push(rain >= 50 ? trf('Rain likely ({n}%)', {n: rain}) : trf('{n}% chance of rain', {n: rain}));
     }
     t.style.direction = hebrew ? 'rtl' : 'ltr';
@@ -737,29 +740,31 @@
     } catch (e) { end(null); }
   }
 
-  // How long ago a daily HH:MM last came (ms), and the day that time belongs to: a few minutes past midnight after
-  // 23:50 still belong to the evening before.
+  // How long ago a daily HH:MM last came (ms), when (at), and the day that time belongs to: a few minutes past midnight
+  // after 23:50 still belong to the evening before.
   function sinceDaily(hhmm, now) {
     var p = hhmm.split(':'), d = new Date(now);
     var at = new Date(d.getFullYear(), d.getMonth(), d.getDate(), +p[0], +p[1]).getTime();
     if (at > now) at = new Date(d.getFullYear(), d.getMonth(), d.getDate() - 1, +p[0], +p[1]).getTime();
-    return {ago: now - at, day: new Date(at).toDateString()};
+    return {ago: now - at, at: at, day: new Date(at).toDateString()};
   }
 
-  // bedtime= (HH:MM): at that minute every day, while the TV is on, Framely comes to the front (from behind any app)
+  // bedtime= (HH:MM): at that minute every day, while the TV is on, Hushscreen comes to the front (from behind any app)
   // and shows the goodnight message; any key closes it. Checked every second (a hidden page's timers still fire),
-  // within 10 minutes of the time, once a day.
-  var bedShownOn = '', bedChecking = false;
+  // within 10 minutes of the time, once a day. bedShownAt: when this page itself put the message up (the TV's off
+  // below follows only that).
+  var bedShownOn = '', bedChecking = false, bedShownAt = 0;
   function bedtimeTick() {
     var b = sinceDaily(CONFIG.bedtime, Date.now());
-    try { bedShownOn = bedShownOn || localStorage.getItem('framely.bedShown') || ''; } catch (e) {}
+    try { bedShownOn = bedShownOn || localStorage.getItem('hushscreen.bedShown') || ''; } catch (e) {}
     if (bedShownOn === b.day || b.ago > 10 * 60000 || bedChecking) return;
     bedChecking = true;
     powerState(function (power) {
       bedChecking = false;
       if (power !== 'on') return;   // off, or no answer (asked again next second): no message on a dark screen
       bedShownOn = b.day;
-      try { localStorage.setItem('framely.bedShown', b.day); } catch (e) {}
+      bedShownAt = Date.now();
+      try { localStorage.setItem('hushscreen.bedShown', b.day); } catch (e) {}
       var m = $('bedtime');
       m.querySelector('.text').textContent = CONFIG.bedtimeText;
       m.querySelector('.hint').textContent = CONFIG.bedtimeHint || '';
@@ -772,10 +777,10 @@
   if (CONFIG.bedtime) setInterval(bedtimeTick, 1000);
 
   // The TV's remote control server, as a phone app uses it: KEY_POWER turns the TV off (bedtime_off_seconds=). The TV
-  // asks once, on screen, whether to allow "Framely"; the token it gives is kept. A null name only connects (pairs).
+  // asks once, on screen, whether to allow "Hushscreen"; the token it gives is kept. A null name only connects (pairs).
   function remoteKey(name, done) {
     var token = '', sent = false, over = false, ws = null;
-    try { token = localStorage.getItem('framely.remoteToken') || ''; } catch (e) {}
+    try { token = localStorage.getItem('hushscreen.remoteToken') || ''; } catch (e) {}
     var timer = setTimeout(function () { end(false); }, 40000);   // the Allow question waits for a person
     function end(ok) {
       if (over) return;
@@ -785,14 +790,14 @@
       if (done) done(ok);
     }
     try {
-      ws = new WebSocket('ws://127.0.0.1:8001/api/v2/channels/samsung.remote.control?name=' + btoa('Framely') +
+      ws = new WebSocket('ws://127.0.0.1:8001/api/v2/channels/samsung.remote.control?name=' + btoa('Hushscreen') +
         (token ? '&token=' + encodeURIComponent(token) : ''));
     } catch (e) { end(false); return; }
     ws.onmessage = function (m) {
       var d = {};
       try { d = JSON.parse(m.data); } catch (e) {}
       if (d.event !== 'ms.channel.connect') { if (d.event === 'ms.channel.unauthorized') end(false); return; }
-      if (d.data && d.data.token) { try { localStorage.setItem('framely.remoteToken', d.data.token); } catch (e) {} }
+      if (d.data && d.data.token) { try { localStorage.setItem('hushscreen.remoteToken', d.data.token); } catch (e) {} }
       if (!name) { end(true); return; }
       ws.send(JSON.stringify({method: 'ms.remote.control', params: {Cmd: 'Click', DataOfCmd: name, Option: 'false', TypeOfRemote: 'SendRemoteKey'}}));
       sent = true;
@@ -801,29 +806,42 @@
     ws.onclose = function () { end(sent); };
   }
 
-  // When Framely last turned the TV off: for two minutes after, nothing brings it to the front.
+  // When Hushscreen last turned the TV off: for two minutes after, nothing brings it to the front.
   var offAt = 0;
   if (TV.name === 'tizen' && CONFIG.bedtime && CONFIG.bedtimeOff >= 0) {
     // The Allow question comes once, now, while someone is setting the TV up, rather than at bedtime.
     var paired = '';
-    try { paired = localStorage.getItem('framely.paired') || ''; } catch (e) {}
+    try { paired = localStorage.getItem('hushscreen.paired') || ''; } catch (e) {}
     if (!paired) setTimeout(function () {
-      remoteKey(null, function (ok) { if (ok) { try { localStorage.setItem('framely.paired', '1'); } catch (e) {} } });
+      remoteKey(null, function (ok) { if (ok) { try { localStorage.setItem('hushscreen.paired', '1'); } catch (e) {} } });
     }, 3000);
 
     // Then off: once a day, bedtime_off_seconds after the message, if the TV is on then (KEY_POWER toggles: a TV that
     // is already off is left alone). Closing the message doesn't stop it; a TV turned on again afterwards stays on.
+    // Only after a message this page put up at bedtime (in its first minute, for a slow answer), and the full
+    // bedtime_off_seconds after it: a page that starts later (the TV turned on after bedtime, a reinstall, the TV
+    // loading the page again) or a TV turned on later in the evening (its server silent in standby until then) shows
+    // the message at most, and stays on.
     var offDoneOn = '', offChecking = false;
+    var offDone = function (day) {
+      offDoneOn = day;
+      try { localStorage.setItem('hushscreen.offDone', day); } catch (e) {}
+    };
     setInterval(function () {
-      var b = sinceDaily(CONFIG.bedtime, Date.now() - CONFIG.bedtimeOff * 1000);
-      try { offDoneOn = offDoneOn || localStorage.getItem('framely.offDone') || ''; } catch (e) {}
+      var now = Date.now(), b = sinceDaily(CONFIG.bedtime, now - CONFIG.bedtimeOff * 1000);
+      try { offDoneOn = offDoneOn || localStorage.getItem('hushscreen.offDone') || ''; } catch (e) {}
       if (offDoneOn === b.day || b.ago > 30 * 60000 || offChecking) return;
+      // b.at is that evening's bedtime.
+      if (!(bedShownAt >= b.at && bedShownAt - b.at < 60000)) {
+        if (now - b.at >= 60000) offDone(b.day);   // no message from this page at bedtime: nothing to follow
+        return;
+      }
+      if (now - bedShownAt < CONFIG.bedtimeOff * 1000) return;   // a message that came late gets its full time
       offChecking = true;
       powerState(function (power) {
         offChecking = false;
         if (power === null) return;   // asked again next second
-        offDoneOn = b.day;
-        try { localStorage.setItem('framely.offDone', b.day); } catch (e) {}
+        offDone(b.day);
         if (power !== 'on') return;
         offAt = Date.now();
         remoteKey('KEY_POWER');
@@ -832,30 +850,37 @@
   }
 
   // The TV coming on: the page runs on in standby (background-support), so standby turning to on (two readings, so a
-  // missed answer isn't taken for one), or a long gap between its timer's ticks with the TV on, means it slept and
-  // woke. Then Framely comes back over Smart Hub (not over another app), and the first time in morning_hours the
-  // volume goes to morning_volume=.
-  var lastTick = Date.now(), volumeOn = '', standbys = 0;
+  // missed answer isn't taken for one), or a gap of minutes between its timer's ticks (the TV froze the page) after a
+  // reading that wasn't 'on', means it slept and woke. Then Hushscreen comes back over Smart Hub (not over another app),
+  // and the first time in morning_hours the volume goes to morning_volume=.
+  var lastTick = Date.now(), volumeOn = '', standbys = 0, lastPower = null, pendingGap = false;
   function woke() {
     guardFront();
     closeBedtime();   // last night's, if the page lived through the night
     if (document.hidden) coverBack(true);
     var now = new Date(), day = now.toDateString();
     var hours = String(CONFIG.morningHours || '5-10').split('-');
-    try { volumeOn = volumeOn || localStorage.getItem('framely.volumeOn') || ''; } catch (e) {}
+    try { volumeOn = volumeOn || localStorage.getItem('hushscreen.volumeOn') || ''; } catch (e) {}
     if (CONFIG.morningVolume >= 0 && now.getHours() >= +hours[0] && now.getHours() < +hours[1] && volumeOn !== day) {
       volumeOn = day;
-      try { localStorage.setItem('framely.volumeOn', day); } catch (e) {}
+      try { localStorage.setItem('hushscreen.volumeOn', day); } catch (e) {}
       try { window.tizen.tvaudiocontrol.setVolume(CONFIG.morningVolume); } catch (e) {}
     }
   }
   if (TV.name === 'tizen' && (CONFIG.bedtime || CONFIG.homeButton || CONFIG.morningVolume >= 0)) setInterval(function () {
-    var t = Date.now(), gap = t - lastTick > 20000;
+    var t = Date.now();
+    // Kept until the TV answers: its server is often still starting at the first tick after the gap. A stall of
+    // seconds (a busy TV holding back a hidden page's timers) is no gap.
+    pendingGap = pendingGap || t - lastTick > 3 * 60000;
     lastTick = t;
     powerState(function (power) {
       if (power === null) return;
+      // A TV that was on before the gap stayed on through it (nothing to wake: no volume in the middle of a film).
+      var gap = pendingGap && lastPower !== 'on';
+      pendingGap = false;
       if (power === 'on' && (standbys >= 2 || gap)) woke();
       standbys = power === 'standby' ? standbys + 1 : 0;
+      lastPower = power;
     });
   }, 1000);
 
@@ -948,7 +973,7 @@
     drawerItems.push({label: tr('All Apps'), symbol: 'apps', run: openApps});
     drawerItems.push({label: tr('Home Settings'), symbol: 'settings', run: openSettings});
     if (TV.canOpenSettings) drawerItems.push({label: tr('TV Settings'), symbol: 'tv_settings', run: tvSettings});
-    // samsung_hub_shortcut: where another tool made Framely the TV's Home app, the Home key no longer opens Smart
+    // samsung_hub_shortcut: where another tool made Hushscreen the TV's Home app, the Home key no longer opens Smart
     // Hub, so the drawer keeps a way to it. A product name: not translated.
     if (TV.canOpenHub) drawerItems.push({label: 'Smart Hub', symbol: 'home', run: smartHub});
     var n = drawerItems.length, gap = 18, groupGap = 56, groups = drawerInputs > 0 && drawerInputs < n ? 2 : 1;
@@ -1236,7 +1261,7 @@
       }});
     rows.push({label: tr('Inputs'), value: '›', inputs: true, step: function (d) { if (d >= 0) openInputsEdit(); }});
     if (TV.canReturnHome) {
-      rows.push({label: tr('Home button'), value: Prefs.homeReturns() ? 'Framely' : tr('home|TV home screen'),
+      rows.push({label: tr('Home button'), value: Prefs.homeReturns() ? 'Hushscreen' : tr('home|TV home screen'),
         step: function () { Prefs.set('homeReturns', !Prefs.homeReturns()); TV.returnHome(Prefs.homeReturns()); }});
     }
     rows.push({label: tr('Shelf'), value: '›', shelf: true, step: function (d) { if (d >= 0) openShelfEdit(); }});
@@ -1685,7 +1710,7 @@
     var list = el('div', 'list', box), holder = el('div', 'rows', list);
     var rows = [
       [tr('Model'), info && info.model], [tr('Firmware'), info && info.firmware], [tr('System'), info && info.system],
-      [tr('IP address'), info && info.ip], [tr('Time zone'), TV.zone()], ['Framely', info && info.version]
+      [tr('IP address'), info && info.ip], [tr('Time zone'), TV.zone()], ['Hushscreen', info && info.version]
     ];
     for (var i = 0; i < rows.length; i++) {
       var row = el('div', 'row', holder), label = el('span', '', row, rows[i][0]);
@@ -2130,7 +2155,7 @@
     if (night === lastNight) return;
     lastNight = night;
     document.documentElement.style.background = night ? '#0B0B0D' : '';
-    try { localStorage.setItem('framely.night', night ? 'true' : 'false'); } catch (e) {}   // for index.html, next start
+    try { localStorage.setItem('hushscreen.night', night ? 'true' : 'false'); } catch (e) {}   // for index.html, next start
   }
 
   var saverOn = false, idleAt = Date.now(), saverIndex = 0, saverTimer = 0, saverPick = null, SAVER_AFTER = 5 * 60000;
@@ -2377,18 +2402,20 @@
    */
   function resting() { return TV.name === 'tizen' && document.hidden; }
 
-  // Framely in front at power-on: the TV reopens it (Autorun Last App) or the computer opens it (scheduler/tv.py),
+  // Hushscreen in front at power-on: the TV reopens it (Autorun Last App) or the computer opens it (scheduler/tv.py),
   // and Smart Hub, which comes up a moment later, would cover it. For 25 s after a start or a wake without a key
   // pressed here, a cover that is no other app brings it straight back (at most 4 times).
   var guardUntil = Date.now() + 25000, guardLeft = 4, selfAt = 0;
   function guardFront() { guardUntil = Date.now() + 25000; guardLeft = 4; }
   function bringFront() { selfAt = Date.now(); TV.comeBack(); }
 
-  // What hides Framely without a key pressed here: Smart Hub (Home pressed on Framely, or Smart Hub's own start), or
-  // another app (the remote's Netflix button, a phone casting YouTube). Only Smart Hub is answered (Home Settings >
-  // Home button, or the start guard): the TV's server says whether one of the TV's apps shows, asked twice, since an
-  // app that is opening takes a moment to say so. Never while the TV is off or going off, and never when the server
-  // can't tell, except during the start guard, when nothing else is in front yet.
+  // What hides Hushscreen without a key pressed here: Smart Hub (Home pressed on Hushscreen, or Smart Hub's own start), or
+  // another app (the remote's Netflix button, a phone casting YouTube), or Live TV and HDMI (a source switched by
+  // HDMI-CEC or the Source key). Only Smart Hub is answered (Home Settings > Home button, or the start guard), and only
+  // on a sign of it: the TV's server knows the TV's apps (the viewer and TV Plus among them) and says none shows, asked
+  // twice, since an app that is opening takes a moment to say so; or Smart Hub's own view runs (TV.homeUp). Never while
+  // the TV is off or going off. A server that can't tell (still starting at power-on, or refusing) is no sign: an app
+  // may well be in front. During the start guard it's asked again a little later.
   var lastKeyAt = 0;
   function coverBack(guarding, again) {
     if (TV.name !== 'tizen' || !document.hidden || Date.now() - offAt < 120000) return;
@@ -2396,10 +2423,17 @@
     powerState(function (power) {
       if (power === 'standby' || !document.hidden) return;
       TV.anyVisible(apps.map(function (a) { return a.id; }), function (shows) {
-        if (!document.hidden || shows === true || (shows === null && !guarding)) return;
-        if (!again) { setTimeout(function () { coverBack(guarding, true); }, 500); return; }
-        if (guarding) guardLeft--;
-        bringFront();
+        if (!document.hidden || shows === true) return;
+        TV.homeUp(function (up) {
+          if (!document.hidden) return;
+          if (shows !== false && up !== true) {
+            if (guarding) setTimeout(function () { coverBack(guarding, again); }, 2000);
+            return;
+          }
+          if (!again) { setTimeout(function () { coverBack(guarding, true); }, 500); return; }
+          if (guarding) guardLeft--;
+          bringFront();
+        });
       });
     });
   }
@@ -2408,7 +2442,10 @@
     if (TV.name === 'tizen') {
       if (Date.now() - selfAt < 3000) return;   // our own bringFront: visibilitychange catches up
       guardFront();
-      if (document.hidden) bringFront();   // opened again while behind Smart Hub: to the front, without a reload
+      // Opened again while still behind another screen: by the computer's watcher (scheduler/tv.py) or another app,
+      // which can't tell Smart Hub from Netflix. The same checks as for a cover decide: to the front (without a
+      // reload) over Smart Hub only. Opened by a person from Smart Hub, the TV shows it itself, and then it isn't hidden.
+      if (document.hidden) coverBack(true);
     }
     // LG: with handlesRelaunch the app has to come to the front itself, or opening it again while it runs shows nothing.
     if (window.PalmSystem && window.PalmSystem.activate) window.PalmSystem.activate();
@@ -2483,6 +2520,6 @@
   }, 30000);
 
   // For the browser preview and tests.
-  window.Framely = {state: st, move: move, activate: activate, back: back, showSaver: showSaver, hideSaver: hideSaver, toast: toast,
+  window.Hushscreen = {state: st, move: move, activate: activate, back: back, showSaver: showSaver, hideSaver: hideSaver, toast: toast,
     showAmbient: showAmbient, hideAmbient: hideAmbient, applyDim: applyDim};
 })();

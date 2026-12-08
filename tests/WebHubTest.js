@@ -1,7 +1,8 @@
 /*
  * The drawer's Smart Hub button (samsung_hub_shortcut, web/tv.js): only on Samsung and only in a build that asks for
  * it; it opens Samsung's home, says when the TV refuses, and is never watched by the Home button's watchBack (Free My
- * TV would come back over what the person opens from Smart Hub). Run by tools/test-web.sh.
+ * TV would come back over what the person opens from Smart Hub).
+ * Run: node tests/WebHubTest.js (CI: for t in tests/Web*.js; do node "$t" || exit 1; done).
  */
 'use strict';
 var fs = require('fs'), path = require('path'), vm = require('vm');
@@ -12,7 +13,7 @@ function tv(kind, config, refuses) {
   var window = {CONFIG: config};
   if (kind === 'samsung') {
     window.tizen = {application: {
-      getCurrentApplication: function () { return {appInfo: {id: 'FramelyApp.Framely'}}; },
+      getCurrentApplication: function () { return {appInfo: {id: 'HushScreen.Hushscreen'}}; },
       launch: function (id, ok, failed) { out.launched.push(id); if (refuses) failed(); else ok(); }
     }};
   }
@@ -57,7 +58,7 @@ answer = null;
 t.TV.smartHub(function (ok) { answer = ok; });
 expect(answer, false, 'a TV without it: the drawer says it could not open');
 
-// With the Home button on, an app opened from here is watched (that is what brings Framely back), Smart Hub is not.
+// With the Home button on, an app opened from here is watched (that is what brings Hushscreen back), Smart Hub is not.
 t = tv('samsung', {smartHub: true, homeButton: true});
 t.TV.returnHome(true);
 t.TV.launch('org.tizen.netflix-app', null, function () {});
