@@ -123,4 +123,4 @@ On the internet, Framely asks only for the weather (Open-Meteo, by the city's co
 
 ## 📄 License
 
-MIT. See [LICENSE](LICENSE), which also carries the notices of the code Framely builds on, the Inter font (SIL OFL) and Material Symbols (Apache 2.0).
+MIT. See [LICENSE](LICENSE), which also carries the notice of the code Framely builds on. The Inter font ([SIL OFL](assets/fonts/OFL.txt)) and Material Symbols ([Apache 2.0](assets/symbols/LICENSE-material-symbols.txt)) keep their own licences.
